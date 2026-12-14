@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 300
     env:
       THEOS: ${{ github.workspace }}/../theos
