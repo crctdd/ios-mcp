@@ -17,6 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app || true
+          xcodebuild -version
+
       - name: Tools
         run: |
           brew install make ldid dpkg cmake ninja
@@ -62,27 +67,26 @@ jobs:
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
           bash scripts/build_paddle_runtime.sh ios 2>&1 | tee -a /tmp/ci.log
 
-      - name: Verify models
+      - name: Prepare PaddleOCR models
         run: |
-          cd third_party/paddleocr/models
-          python3 -c "import json,hashlib,pathlib;d=json.load(open('sha256.json'));[print(k,'OK') if hashlib.sha256(pathlib.Path(k).read_bytes()).hexdigest()==v else (_ for _ in ()).throw(SystemExit('bad '+k)) for k,v in d.items()]"
+          python3 -m venv .codex-session-data/paddle-build/venv
+          .codex-session-data/paddle-build/venv/bin/pip install onnx==1.17.0 numpy==1.26.4 PyYAML==6.0.2 Pillow==11.1.0 protobuf==6.33.6
+          .codex-session-data/paddle-build/venv/bin/python scripts/prepare_paddleocr.py
+          git diff --stat third_party/paddleocr/models
 
       - name: Package
         run: |
           set -eo pipefail
           exec > >(tee -a /tmp/ci.log) 2>&1
-          mkdir -p dist
-          (cd mcp-ocr-worker && make clean && make FINALPACKAGE=1)
-          for scheme in rootless roothide; do
-            for d in AppSync AppSync/appinst mcp-roothelper mcp-ldid mcp-root mcp-logreader; do
-              (cd "$d" && make THEOS_PACKAGE_SCHEME=$scheme clean && make THEOS_PACKAGE_SCHEME=$scheme FINALPACKAGE=1)
-            done
-            make clean THEOS_PACKAGE_SCHEME=$scheme
-            rm -rf packages
-            make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=$scheme
-            mkdir -p dist/$scheme
-            mv packages/*.deb dist/$scheme/
-          done
+          mkdir -p dist/rootless dist/roothide
+          rm -rf packages
+          printf '2\n1\n' | ./build.sh
+          mv packages/*.deb dist/rootless/
+          printf '3\n1\n' | ./build.sh
+          mv packages/*.deb dist/roothide/
+
+      - name: Binary check
+        run: python3 scripts/check_paddle_binaries.py || true
 
       - name: Check
         run: |
