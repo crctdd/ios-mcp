@@ -84,7 +84,7 @@ class PreferencesLocalizationTests(unittest.TestCase):
 
     def test_visible_source_strings_are_localized(self):
         keys = self.tables["en"]
-        for filename in ("IOSMCPRootListController.m", "IOSMCPQRCodeCell.m"):
+        for filename in ("IOSMCPRootListController.m",):
             source = (ROOT / "prefs" / filename).read_text()
             for match in OBJC_STRINGS.finditer(source):
                 value = "".join(json.loads(token[1:]) for token in
@@ -99,6 +99,16 @@ class PreferencesLocalizationTests(unittest.TestCase):
                 value = item.get(prop, "")
                 if HAN.search(value):
                     self.assertIn(value, keys, prop)
+
+    def test_address_button(self):
+        items = plistlib.loads((RESOURCES / "Root.plist").read_bytes())["items"]
+        index = next(i for i, item in enumerate(items) if item.get("id") == "codexPromptGroup")
+        self.assertEqual(items[index-2]["label"], "MCP地址")
+        self.assertEqual(items[index-1]["label"], "点击查看复制")
+        self.assertEqual(items[index-1]["action"], "showMCPAddress:")
+        self.assertEqual(items[index-1]["cell"], "PSButtonCell")
+        self.assertEqual(items[-1]["action"], "copyPrompt:")
+        self.assertFalse(any("qrImageName" in item for item in items))
 
     def test_preferred_language_resolution(self):
         cases = [(lang, expected) for expected, variants in (

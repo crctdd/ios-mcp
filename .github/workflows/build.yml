@@ -1,0 +1,104 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 300
+    env:
+      THEOS: ${{ github.workspace }}/../theos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          brew install make ldid dpkg cmake ninja
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Theos (roothide)
+        run: |
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$THEOS"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          cd /tmp/sdks && git sparse-checkout set iPhoneOS16.5.sdk
+          cp -R /tmp/sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
+          ls "$THEOS/sdks"
+
+      - name: libzip 1.7.3
+        run: |
+          curl -fL https://github.com/nih-at/libzip/releases/download/v1.7.3/libzip-1.7.3.tar.gz -o /tmp/libzip.tar.gz
+          echo "0e2276c550c5a310d4ebf3a2c3dfc43fb3b4602a072ff625842ad4f3238cb9cc  /tmp/libzip.tar.gz" | shasum -a 256 -c
+          tar -xzf /tmp/libzip.tar.gz -C /tmp
+          cmake -S /tmp/libzip-1.7.3 -B /tmp/libzip-build -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DENABLE_BZIP2=OFF -DENABLE_LZMA=OFF -DENABLE_ZSTD=OFF -DENABLE_OPENSSL=OFF \
+            -DENABLE_GNUTLS=OFF -DENABLE_MBEDTLS=OFF -DENABLE_COMMONCRYPTO=ON \
+            -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF
+          cmake --build /tmp/libzip-build
+          cp /tmp/libzip-build/lib/libzip.a "$THEOS/lib/libzip.a"
+
+      - name: Cache PaddleOCR runtime
+        id: paddle-cache
+        uses: actions/cache@v4
+        with:
+          path: third_party/paddleocr/runtime/ios
+          key: paddle-ios-${{ hashFiles('third_party/paddleocr/dependencies.lock.json', 'scripts/build_paddle_runtime.sh') }}
+
+      - name: PaddleOCR dependencies and models
+        run: python3 scripts/fetch_paddle_dependencies.py
+
+      - name: PaddleOCR runtime
+        if: steps.paddle-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build_paddle_runtime.sh ios
+
+      - name: Verify models
+        run: |
+          cd third_party/paddleocr/models
+          python3 -c "import json,hashlib,pathlib;d=json.load(open('sha256.json'));[print(k,'OK') if hashlib.sha256(pathlib.Path(k).read_bytes()).hexdigest()==v else (_ for _ in ()).throw(SystemExit('bad '+k)) for k,v in d.items()]"
+
+      - name: Package
+        run: |
+          set -e
+          mkdir -p dist
+          (cd mcp-ocr-worker && make clean && make FINALPACKAGE=1)
+          for scheme in rootless roothide; do
+            for d in AppSync AppSync/appinst mcp-roothelper mcp-ldid mcp-root mcp-logreader; do
+              (cd "$d" && make THEOS_PACKAGE_SCHEME=$scheme clean && make THEOS_PACKAGE_SCHEME=$scheme FINALPACKAGE=1)
+            done
+            make clean THEOS_PACKAGE_SCHEME=$scheme
+            rm -rf packages
+            make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=$scheme
+            mkdir -p dist/$scheme
+            mv packages/*.deb dist/$scheme/
+          done
+
+      - name: Check
+        run: |
+          set -e
+          for f in dist/*/*.deb; do
+            echo "== $f"
+            dpkg-deb -f "$f"
+            rm -rf /tmp/chk && mkdir /tmp/chk && dpkg-deb -x "$f" /tmp/chk
+            if grep -rIl -i crctdd /tmp/chk || dpkg-deb -f "$f" | grep -i crctdd; then exit 1; fi
+            find /tmp/chk -type f | sort
+            shasum -a 256 "$f"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-mcp-debs
+          path: dist/*/*.deb
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          gh release create "$tag" dist/*/*.deb --prerelease --title "$tag" --notes "Commit ${{ github.sha }}"

@@ -102,6 +102,17 @@ static BOOL IOSMCPEnabledPreference(void) {
     return enabled;
 }
 
+@interface IOSMCPAddressCell : PSTableCell
+@end
+
+@implementation IOSMCPAddressCell
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.tintColor = UIColor.systemBlueColor;
+    self.textLabel.textColor = UIColor.systemBlueColor;
+}
+@end
+
 @implementation IOSMCPRootListController
 
 - (NSArray *)specifiers {
@@ -766,34 +777,33 @@ static BOOL IOSMCPEnabledPreference(void) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)openAuthorPage:(PSSpecifier *)specifier {
-    NSURL *url = [NSURL URLWithString:@"https://mp.weixin.qq.com/s/WERMNPzW6WV5YGFthVqCRg"];
-    if (!url) {
-        [self showAlertWithTitle:IOSMCPLocalizedString(@"打开失败") message:IOSMCPLocalizedString(@"链接无效。")];
-        return;
-    }
+- (void)showMCPAddress:(PSSpecifier *)specifier {
+    [self deselectSpecifier:specifier];
+    [self.view endEditing:YES];
+    if (self.presentedViewController) return;
 
-    UIApplication *application = UIApplication.sharedApplication;
-    if ([application respondsToSelector:@selector(openURL:options:completionHandler:)]) {
-        [application openURL:url
-                     options:@{}
-           completionHandler:^(BOOL success) {
-            if (!success) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [self showAlertWithTitle:IOSMCPLocalizedString(@"打开失败") message:IOSMCPLocalizedString(@"无法打开作者页面。")];
-                });
-            }
-        }];
-        return;
+    // Read the current interface and port once. Copy exactly what the sheet shows.
+    NSString *address = IOSMCPServiceURLString();
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:IOSMCPLocalizedString(@"MCP地址")
+                         message:address
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:IOSMCPLocalizedString(@"复制地址")
+                                             style:UIAlertActionStyleDefault
+                                           handler:^(__unused UIAlertAction *action) {
+        UIPasteboard.generalPasteboard.string = address;
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:IOSMCPLocalizedString(@"取消")
+                                             style:UIAlertActionStyleCancel
+                                           handler:nil]];
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+    if (popover) {
+        UITableViewCell *cell = [self cachedCellForSpecifier:specifier];
+        UIView *anchor = cell.window ? cell.contentView : self.view;
+        popover.sourceView = anchor;
+        popover.sourceRect = anchor.bounds;
     }
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    BOOL opened = [application openURL:url];
-#pragma clang diagnostic pop
-    if (!opened) {
-        [self showAlertWithTitle:IOSMCPLocalizedString(@"打开失败") message:IOSMCPLocalizedString(@"无法打开作者页面。")];
-    }
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)refreshServerStatus {

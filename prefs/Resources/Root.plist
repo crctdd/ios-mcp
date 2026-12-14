@@ -96,6 +96,26 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>id</key>
+			<string>mcpAddressGroup</string>
+			<key>label</key>
+			<string>MCP地址</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>showMCPAddress:</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>cellClass</key>
+			<string>IOSMCPAddressCell</string>
+			<key>id</key>
+			<string>mcpAddressButton</string>
+			<key>label</key>
+			<string>点击查看复制</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>id</key>
 			<string>codexPromptGroup</string>
 			<key>label</key>
 			<string>MCP 提示词片段</string>
@@ -109,36 +129,6 @@
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>复制并分享 MCP 提示词片段</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>公众号</string>
-			<key>footerText</key>
-			<string>查看我的信息、联系方式和公众号二维码，或者直接扫码关注。</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>openAuthorPage:</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>关于作者</string>
-		</dict>
-		<dict>
-			<key>caption</key>
-			<string>微信扫码关注公众号</string>
-			<key>cell</key>
-			<string>PSStaticTextCell</string>
-			<key>cellClass</key>
-			<string>IOSMCPQRCodeCell</string>
-			<key>enabled</key>
-			<false/>
-			<key>height</key>
-			<integer>390</integer>
-			<key>qrImageName</key>
-			<string>wechat_qr.jpg</string>
 		</dict>
 	</array>
 	<key>title</key>
