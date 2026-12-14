@@ -32,16 +32,17 @@ jobs:
 
       - name: libzip 1.7.3
         run: |
+          set -o pipefail
           curl -fL https://github.com/nih-at/libzip/releases/download/v1.7.3/libzip-1.7.3.tar.gz -o /tmp/libzip.tar.gz
           echo "0e2276c550c5a310d4ebf3a2c3dfc43fb3b4602a072ff625842ad4f3238cb9cc  /tmp/libzip.tar.gz" | shasum -a 256 -c
           tar -xzf /tmp/libzip.tar.gz -C /tmp
-          cmake -S /tmp/libzip-1.7.3 -B /tmp/libzip-build -G Ninja \
+          cmake -S /tmp/libzip-1.7.3 -B /tmp/libzip-build -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
             -DENABLE_BZIP2=OFF -DENABLE_LZMA=OFF -DENABLE_ZSTD=OFF -DENABLE_OPENSSL=OFF \
             -DENABLE_GNUTLS=OFF -DENABLE_MBEDTLS=OFF -DENABLE_COMMONCRYPTO=ON \
-            -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF
-          cmake --build /tmp/libzip-build
+            -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF 2>&1 | tee -a /tmp/ci.log
+          cmake --build /tmp/libzip-build 2>&1 | tee -a /tmp/ci.log
           cp /tmp/libzip-build/lib/libzip.a "$THEOS/lib/libzip.a"
 
       - name: Cache PaddleOCR runtime
@@ -56,7 +57,10 @@ jobs:
 
       - name: PaddleOCR runtime
         if: steps.paddle-cache.outputs.cache-hit != 'true'
-        run: bash scripts/build_paddle_runtime.sh ios
+        run: |
+          set -o pipefail
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
+          bash scripts/build_paddle_runtime.sh ios 2>&1 | tee -a /tmp/ci.log
 
       - name: Verify models
         run: |
@@ -65,7 +69,8 @@ jobs:
 
       - name: Package
         run: |
-          set -e
+          set -eo pipefail
+          exec > >(tee -a /tmp/ci.log) 2>&1
           mkdir -p dist
           (cd mcp-ocr-worker && make clean && make FINALPACKAGE=1)
           for scheme in rootless roothide; do
@@ -90,6 +95,15 @@ jobs:
             find /tmp/chk -type f | sort
             shasum -a 256 "$f"
           done
+
+      - name: Failure log
+        if: failure()
+        run: |
+          [ -f /tmp/ci.log ] || exit 0
+          grep -n -i -E "error|fatal|undefined|not found|No such" /tmp/ci.log | tail -40 > /tmp/err.txt || true
+          tail -40 /tmp/ci.log >> /tmp/err.txt
+          msg=$(python3 -c "import sys;print(open('/tmp/err.txt',errors='replace').read()[-3500:].replace('%','%25').replace('\\r','').replace('\\n','%0A'))")
+          echo "::error title=build log::$msg"
 
       - uses: actions/upload-artifact@v4
         with:
